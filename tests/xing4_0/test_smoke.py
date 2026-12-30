@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """No-GPU smoke tests for the Xing4_0 plugin.
 
-Run:  python -m pytest tests/test_smoke.py -q
+Run:  python -m pytest tests/xing4_0/test_smoke.py -q
 
 The sentinel strings (tool-call / think markers) are imported from the
 vendored modules instead of being spelled out in this file.
@@ -13,22 +13,22 @@ from types import SimpleNamespace
 
 import pytest
 
-import vllm_xing4_0_plugin
-from vllm_xing4_0_plugin import (
-    ARCHITECTURE,
-    OVERRIDE_ENV,
-    PARSER_NAME,
-)
-from vllm_xing4_0_plugin.xing4_0_reasoning_parser import (
+import vllm_xing4_plugin.xing4_0 as xing4_0
+from vllm_xing4_plugin.parsers.reasoning import (
     END_THINK,
     START_THINK,
-    Xing4_0ReasoningParser,
+    Xing4ReasoningParser,
 )
-from vllm_xing4_0_plugin.xing4_0_tool_parser import (
+from vllm_xing4_plugin.parsers.tool_call import (
     FORWARD_UNKNOWN_TOOLS_ENV,
     TOOL_END_TOKEN,
     TOOL_START_TOKEN,
-    Xing4_0ToolParser,
+    Xing4ToolParser,
+)
+from vllm_xing4_plugin.xing4_0 import (
+    ARCHITECTURE,
+    OVERRIDE_ENV,
+    PARSER_NAME,
 )
 
 TOOLS = [
@@ -74,7 +74,7 @@ def _chat_request(tools=TOOLS):
 def _register_plugin(monkeypatch):
     """Force registration even on vLLM builds that ship Xing4_0 in tree."""
     monkeypatch.setenv(OVERRIDE_ENV, "1")
-    vllm_xing4_0_plugin.register()
+    xing4_0.register()
 
 
 def test_entry_point_discoverable():
@@ -83,7 +83,7 @@ def test_entry_point_discoverable():
     eps = entry_points(group="vllm.general_plugins")
     matches = [e for e in eps if e.name == PARSER_NAME]
     assert matches, f"no '{PARSER_NAME}' entry point in vllm.general_plugins"
-    assert matches[0].value == "vllm_xing4_0_plugin:register"
+    assert matches[0].value == "vllm_xing4_plugin.xing4_0:register"
 
 
 def test_model_registered():
@@ -92,7 +92,7 @@ def test_model_registered():
     assert ARCHITECTURE in ModelRegistry.get_supported_archs()
     target = ModelRegistry.models[ARCHITECTURE]
     assert (target.module_name, target.class_name) == (
-        "vllm_xing4_0_plugin.xing4_0",
+        "vllm_xing4_plugin.xing4_0.model",
         ARCHITECTURE,
     )
 
@@ -110,12 +110,12 @@ def test_parsers_registered():
     from vllm.tool_parsers.abstract_tool_parser import ToolParserManager
 
     assert ReasoningParserManager.lazy_parsers[PARSER_NAME] == (
-        "vllm_xing4_0_plugin.xing4_0_reasoning_parser",
-        "Xing4_0ReasoningParser",
+        "vllm_xing4_plugin.parsers.reasoning",
+        "Xing4ReasoningParser",
     )
     assert ToolParserManager.lazy_parsers[PARSER_NAME] == (
-        "vllm_xing4_0_plugin.xing4_0_tool_parser",
-        "Xing4_0ToolParser",
+        "vllm_xing4_plugin.parsers.tool_call",
+        "Xing4ToolParser",
     )
 
 
@@ -176,7 +176,7 @@ def test_is_deepseek_mla_unchanged_for_other_models():
 
 
 def test_tool_parser_json_call():
-    parser = Xing4_0ToolParser(FakeTokenizer())
+    parser = Xing4ToolParser(FakeTokenizer())
     output = (
         TOOL_START_TOKEN
         + json.dumps({"name": "get_weather", "arguments": {"city": "Paris"}})
@@ -191,7 +191,7 @@ def test_tool_parser_json_call():
 
 
 def test_tool_parser_tag_call():
-    parser = Xing4_0ToolParser(FakeTokenizer())
+    parser = Xing4ToolParser(FakeTokenizer())
     output = (
         TOOL_START_TOKEN
         + "get_weather\n<param_key>city</param_key>\n"
@@ -207,7 +207,7 @@ def test_tool_parser_tag_call():
 
 
 def test_tool_parser_no_tool_call():
-    parser = Xing4_0ToolParser(FakeTokenizer())
+    parser = Xing4ToolParser(FakeTokenizer())
     result = parser.extract_tool_calls("plain answer", _chat_request())
     assert not result.tools_called
     assert result.content == "plain answer"
@@ -223,7 +223,7 @@ def _unknown_tool_output(name="delete_everything"):
 
 def test_tool_parser_unknown_tool_skipped_by_default(monkeypatch):
     monkeypatch.delenv(FORWARD_UNKNOWN_TOOLS_ENV, raising=False)
-    parser = Xing4_0ToolParser(FakeTokenizer())
+    parser = Xing4ToolParser(FakeTokenizer())
     result = parser.extract_tool_calls(_unknown_tool_output(), _chat_request())
     assert not result.tools_called
     assert result.tool_calls == []
@@ -231,7 +231,7 @@ def test_tool_parser_unknown_tool_skipped_by_default(monkeypatch):
 
 def test_tool_parser_unknown_tool_forwarded_when_enabled(monkeypatch):
     monkeypatch.setenv(FORWARD_UNKNOWN_TOOLS_ENV, "1")
-    parser = Xing4_0ToolParser(FakeTokenizer())
+    parser = Xing4ToolParser(FakeTokenizer())
     result = parser.extract_tool_calls(_unknown_tool_output(), _chat_request())
     assert result.tools_called
     assert len(result.tool_calls) == 1
@@ -246,7 +246,7 @@ def test_tool_parser_empty_name_skipped_in_both_modes(monkeypatch):
             monkeypatch.setenv(FORWARD_UNKNOWN_TOOLS_ENV, "1")
         else:
             monkeypatch.delenv(FORWARD_UNKNOWN_TOOLS_ENV, raising=False)
-        parser = Xing4_0ToolParser(FakeTokenizer())
+        parser = Xing4ToolParser(FakeTokenizer())
         output = (
             TOOL_START_TOKEN
             + json.dumps({"name": "", "arguments": {"city": "Paris"}})
@@ -259,7 +259,7 @@ def test_tool_parser_empty_name_skipped_in_both_modes(monkeypatch):
 
 def test_tool_parser_streaming_drains_skipped_unknown_tool(monkeypatch):
     monkeypatch.delenv(FORWARD_UNKNOWN_TOOLS_ENV, raising=False)
-    parser = Xing4_0ToolParser(FakeTokenizer())
+    parser = Xing4ToolParser(FakeTokenizer())
     output = "answer " + _unknown_tool_output() + "done"
     result = parser.extract_tool_calls_streaming(
         previous_text="",
@@ -278,8 +278,12 @@ def test_tool_parser_streaming_drains_skipped_unknown_tool(monkeypatch):
 
 def test_tool_parser_streaming_drains_empty_name(monkeypatch):
     monkeypatch.setenv(FORWARD_UNKNOWN_TOOLS_ENV, "1")
-    parser = Xing4_0ToolParser(FakeTokenizer())
-    output = TOOL_START_TOKEN + json.dumps({"name": "", "arguments": {}}) + TOOL_END_TOKEN
+    parser = Xing4ToolParser(FakeTokenizer())
+    output = (
+        TOOL_START_TOKEN
+        + json.dumps({"name": "", "arguments": {}})
+        + TOOL_END_TOKEN
+    )
     result = parser.extract_tool_calls_streaming(
         previous_text="",
         current_text=output,
@@ -295,7 +299,7 @@ def test_tool_parser_streaming_drains_empty_name(monkeypatch):
 
 def test_tool_parser_streaming_forwards_unknown_tool_when_enabled(monkeypatch):
     monkeypatch.setenv(FORWARD_UNKNOWN_TOOLS_ENV, "1")
-    parser = Xing4_0ToolParser(FakeTokenizer())
+    parser = Xing4ToolParser(FakeTokenizer())
     output = _unknown_tool_output()
     result = parser.extract_tool_calls_streaming(
         previous_text="",
@@ -313,7 +317,7 @@ def test_tool_parser_streaming_forwards_unknown_tool_when_enabled(monkeypatch):
 
 
 def test_reasoning_parser_extraction():
-    parser = Xing4_0ReasoningParser(FakeTokenizer())
+    parser = Xing4ReasoningParser(FakeTokenizer())
     request = SimpleNamespace(chat_template_kwargs=None)
     reasoning, content = parser.extract_reasoning(
         "step by step" + END_THINK + "final answer", request
@@ -323,7 +327,7 @@ def test_reasoning_parser_extraction():
 
 
 def test_reasoning_parser_thinking_disabled():
-    parser = Xing4_0ReasoningParser(FakeTokenizer())
+    parser = Xing4ReasoningParser(FakeTokenizer())
     request = SimpleNamespace(chat_template_kwargs={"enable_thinking": False})
     reasoning, content = parser.extract_reasoning("final answer only", request)
     assert reasoning is None
@@ -331,7 +335,7 @@ def test_reasoning_parser_thinking_disabled():
 
 
 def test_reasoning_parser_thinking_enabled_without_end_marker():
-    parser = Xing4_0ReasoningParser(FakeTokenizer())
+    parser = Xing4ReasoningParser(FakeTokenizer())
     request = SimpleNamespace(chat_template_kwargs=None)
     reasoning, content = parser.extract_reasoning("still thinking...", request)
     assert reasoning == "still thinking..."

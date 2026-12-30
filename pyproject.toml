@@ -3,27 +3,28 @@ requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vllm-xing4_0-plugin"
-version = "0.1.0"
-description = "XingChen-Xing4_0 model support for vLLM, maintained out of tree"
+name = "vllm-xing4-plugin"
+version = "0.2.0"
+description = "XingChen Xing4 family model support for vLLM, maintained out of tree"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
-# The implementation is vendored from a vLLM fork based on upstream commit
-# 2e09247c2d7b6b97d13af6e71a85bf8d1271deb6. Keep vLLM version selection with
-# the operator and record the exact tested commit in the package.
+# The Xing4_0 implementation is vendored from a vLLM fork based on upstream
+# commit 2e09247c2d7b6b97d13af6e71a85bf8d1271deb6. Keep vLLM version selection
+# with the operator and record the exact tested commit in the package.
 dependencies = ["vllm"]
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]
 
 [project.entry-points."vllm.general_plugins"]
-xing4_0 = "vllm_xing4_0_plugin:register"
-xing4_1_preview = "vllm_xing4_0_plugin.xing4_1_preview:register"
+xing4_0 = "vllm_xing4_plugin.xing4_0:register"
+xing4_1_preview = "vllm_xing4_plugin.xing4_1.preview:register"
+xing4_1_flash = "vllm_xing4_plugin.xing4_1.flash:register"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["vllm_xing4_0_plugin*"]
+include = ["vllm_xing4_plugin*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -31,8 +32,8 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 88
 extend-exclude = [
-  "src/vllm_xing4_0_plugin/xing4_0.py",
-  "src/vllm_xing4_0_plugin/xing4_0_reasoning_parser.py",
-  "src/vllm_xing4_0_plugin/xing4_0_tool_parser.py",
+  "src/vllm_xing4_plugin/xing4_0/model.py",
+  "src/vllm_xing4_plugin/parsers/reasoning.py",
+  "src/vllm_xing4_plugin/parsers/tool_call.py",
 ]
 force-exclude = true

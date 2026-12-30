@@ -18,8 +18,8 @@ START_THINK = "<think>"
 END_THINK = "</think>"
 
 
-class Xing4_0ReasoningParser(ReasoningParser):
-    """Reasoning parser for Xing4_0 models.
+class Xing4ReasoningParser(ReasoningParser):
+    """Reasoning parser for Xing4 family models.
 
     NOTE: the chat template injects the ``<think>`` / ``</think>`` markers into
     the *prompt* via ``add_generation_prompt``; the model itself does not emit
@@ -36,7 +36,7 @@ class Xing4_0ReasoningParser(ReasoningParser):
     def __init__(self, tokenizer: "TokenizerLike", *args, **kwargs):
         super().__init__(tokenizer, *args, **kwargs)
         if not self.model_tokenizer:
-            raise ValueError("Xing4_0ReasoningParser requires a valid tokenizer.")
+            raise ValueError("Xing4ReasoningParser requires a valid tokenizer.")
 
         # Per-request flag, refreshed in ``adjust_request``. When the caller
         # explicitly disables thinking, the generated output is pure content
@@ -58,12 +58,12 @@ class Xing4_0ReasoningParser(ReasoningParser):
 
         if start_id is None:
             raise RuntimeError(
-                f"Xing4_0ReasoningParser: '{self.start_token}' not found "
+                f"Xing4ReasoningParser: '{self.start_token}' not found "
                 "in tokenizer vocabulary."
             )
         if end_id is None:
             raise RuntimeError(
-                f"Xing4_0ReasoningParser: '{self.end_token}' not found "
+                f"Xing4ReasoningParser: '{self.end_token}' not found "
                 "in tokenizer vocabulary."
             )
 

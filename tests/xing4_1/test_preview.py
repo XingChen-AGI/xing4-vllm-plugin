@@ -2,22 +2,23 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """No-GPU smoke tests for the Xing4.1-Preview compatibility module.
 
-Run:  python -m pytest tests/test_xing4_1_preview.py -q
+Run:  python -m pytest tests/xing4_1/test_preview.py -q
 
 The tests cover the compatibility layers contributed by
-``vllm_xing4_0_plugin.xing4_1_preview`` (model-type recognition, reasoning /
+``vllm_xing4_plugin.xing4_1.preview`` (model-type recognition, reasoning /
 tool-call parser registration, MLA recognition, MTP draft remapping,
 query-only RoPE math). The model implementation itself comes from vLLM's
-in-tree ``DeepseekV32ForCausalLM``; the parsers reuse the vendored Xing4_0
-implementations (Xing4.1 emits the same sentinel-tagged formats).
+in-tree ``DeepseekV32ForCausalLM``; the parsers reuse the shared Xing4 family
+implementations in ``vllm_xing4_plugin.parsers``.
 """
 
 from types import SimpleNamespace
 
 import pytest
 
-import vllm_xing4_0_plugin.xing4_1_preview as xing4_1
-from vllm_xing4_0_plugin.xing4_1_preview import (
+import vllm_xing4_plugin.common.patches as common_patches
+import vllm_xing4_plugin.xing4_1.preview as xing4_1
+from vllm_xing4_plugin.xing4_1.preview import (
     PARSER_ALIAS,
     PARSER_NAME,
 )
@@ -50,7 +51,7 @@ def test_entry_point_discoverable():
     eps = entry_points(group="vllm.general_plugins")
     matches = [e for e in eps if e.name == "xing4_1_preview"]
     assert matches, "no 'xing4_1_preview' entry point in vllm.general_plugins"
-    assert matches[0].value == "vllm_xing4_0_plugin.xing4_1_preview:register"
+    assert matches[0].value == "vllm_xing4_plugin.xing4_1.preview:register"
 
 
 def test_config_registry_includes_xing41_preview():
@@ -73,12 +74,12 @@ def test_parsers_registered_under_both_names():
 
     for name in (PARSER_NAME, PARSER_ALIAS):
         assert ReasoningParserManager.lazy_parsers[name] == (
-            "vllm_xing4_0_plugin.xing4_0_reasoning_parser",
-            "Xing4_0ReasoningParser",
+            "vllm_xing4_plugin.parsers.reasoning",
+            "Xing4ReasoningParser",
         ), name
         assert ToolParserManager.lazy_parsers[name] == (
-            "vllm_xing4_0_plugin.xing4_0_tool_parser",
-            "Xing4_0ToolParser",
+            "vllm_xing4_plugin.parsers.tool_call",
+            "Xing4ToolParser",
         ), name
 
 
@@ -93,8 +94,10 @@ def _init_fake_serving_chat(monkeypatch, reasoning_parser, defaults=None):
             default_chat_template_kwargs=dict(defaults or {})
         )
 
-    monkeypatch.setattr(xing4_1, "_ORIG_SERVING_CHAT_INIT", original_init)
-    xing4_1._serving_chat_init_xing4_1(
+    monkeypatch.setattr(
+        common_patches, "_ORIG_SERVING_CHAT_INIT", original_init
+    )
+    common_patches.serving_chat_init_xing4(
         serving,
         reasoning_parser=reasoning_parser,
     )
@@ -173,14 +176,19 @@ def test_speculative_override_leaves_other_models_alone():
     assert out.architectures == ["LlamaForCausalLM"]
 
 
-def test_speculative_override_leaves_xing4_0_alone():
+def test_speculative_override_passes_xing4_0_to_next_hop(monkeypatch):
     """The sibling xing4_0 module owns that model_type remap."""
-    from vllm.config.speculative import SpeculativeConfig
-
     cfg = _FakeHfConfig("xing4_0", architectures=["Xing4_0ForCausalLM"])
-    # When only this module's patch is installed, xing4_0 configs are passed
-    # through to vLLM's original override untouched.
-    out = SpeculativeConfig.hf_config_override(cfg)
+    seen = {}
+
+    def next_hop(hf_config, *args, **kwargs):
+        seen["model_type"] = hf_config.model_type
+        return hf_config
+
+    monkeypatch.setattr(xing4_1, "_ORIG_HF_CONFIG_OVERRIDE", next_hop)
+    out = xing4_1.hf_config_override_xing4_1(cfg)
+
+    assert seen["model_type"] == "xing4_0"
     assert out.model_type == "xing4_0"
 
 
@@ -224,7 +232,7 @@ def test_query_only_rope_patch_registered():
     )
 
     current = DeepseekScalingRotaryEmbedding.__dict__["forward_cuda"]
-    assert getattr(current, "_xing4_1_patch", False)
+    assert getattr(current, "_xing4_patch", False)
 
 
 def test_query_only_rope_rotates_without_key():
@@ -237,7 +245,9 @@ def test_query_only_rope_rotates_without_key():
     query = torch.randn(nt, nhead, head_size)
     fake = _rope_embedding(head_size, rotary_dim, max_pos, neox_style=True)
 
-    q_rot, key = xing4_1._query_only_rope_forward_cuda(fake, positions, query, None)
+    q_rot, key = common_patches.query_only_rope_forward_cuda(
+        fake, positions, query, None
+    )
 
     assert key is None
     assert q_rot.shape == query.shape
@@ -279,14 +289,14 @@ def test_query_only_rope_delegates_when_key_present():
         calls.append((self, offsets_))
         return query_, key_
 
-    saved = xing4_1._ORIG_ROPE_FORWARD_CUDA
-    xing4_1._ORIG_ROPE_FORWARD_CUDA = orig
+    saved = common_patches._ORIG_ROPE_FORWARD_CUDA
+    common_patches._ORIG_ROPE_FORWARD_CUDA = orig
     try:
-        q_rot, k_rot = xing4_1._query_only_rope_forward_cuda(
+        q_rot, k_rot = common_patches.query_only_rope_forward_cuda(
             fake, positions, query, key
         )
     finally:
-        xing4_1._ORIG_ROPE_FORWARD_CUDA = saved
+        common_patches._ORIG_ROPE_FORWARD_CUDA = saved
 
     assert calls == [(fake, None)]
     assert q_rot is query and k_rot is key
