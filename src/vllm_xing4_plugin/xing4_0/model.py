@@ -54,6 +54,7 @@ from vllm.model_executor.models.deepseek_v2 import (
 from vllm.model_executor.models.utils import (
     AutoWeightsLoader,
     PPMissingLayer,
+    get_fused_shared_expert_layers,
     make_empty_intermediate_tensors_factory,
     make_layers,
 )
@@ -603,6 +604,13 @@ class Xing4_0Model(nn.Module):
         qk_nope_head_dim = getattr(config, "qk_nope_head_dim", 0)
         qk_rope_head_dim = getattr(config, "qk_rope_head_dim", 0)
         self.is_fused_shared_expert_enabled = False
+        # DeepseekV2Model.load_weights (vLLM nightly) reads this frozenset of
+        # MoE layer indices to size the expert weight mapping.
+        self.fused_shared_expert_layers = get_fused_shared_expert_layers(
+            self,
+            DeepseekV2MoE,
+            enable_eplb=vllm_config.parallel_config.enable_eplb,
+        )
         self.use_mha = config.model_type == "deepseek" or all(
             dim == 0 for dim in (qk_nope_head_dim, qk_rope_head_dim)
         )

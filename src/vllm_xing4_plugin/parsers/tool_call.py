@@ -208,11 +208,11 @@ def _partial_suffix_len(text: str, token: str) -> int:
     return 0
 
 
-class Xing4_0ToolParser(ToolParser):
-    """Tool call parser for Xing4_0 models.
+class Xing4ToolParser(ToolParser):
+    """Tool call parser for Xing4 family models.
 
-    Used when ``--enable-auto-tool-choice --tool-call-parser xing4_0``
-    is specified.
+    Used when ``--enable-auto-tool-choice --tool-call-parser <xing4 parser name>``
+    is specified (for example ``xing4_0`` or ``xing4_1_flash``).
 
     Supports two tool-call formats:
       1. JSON: ``<tool_call>{"name": "func", "arguments": {...}}</tool_call>``
