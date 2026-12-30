@@ -1,5 +1,7 @@
 # vLLM Xing4 Plugin
 
+[English](README.md) | [简体中文](README_ZH.md)
+
 > This document targets Linux systems and Bash-compatible shells.
 
 This package provides XingChen Xing4 family support for vLLM as an out-of-tree
@@ -10,8 +12,8 @@ modifying the vLLM source tree. Each model version registers through its own
 | Entry point | Checkpoints | Model implementation | Parser names |
 |---|---|---|---|
 | `xing4_0` | `Xing4_0ForCausalLM` (`model_type: "xing4_0"`) | vendored `Xing4_0ForCausalLM` | `xing4_0` |
-| `xing4_1_preview` | `Xing4.1-Preview` (`model_type: "Xing4.1-Preview"`) | in-tree `DeepseekV32ForCausalLM` | `xing4_1_preview`, `xing4_0` |
-| `xing4_1_flash` | Xing4.1-Flash (`model_type: "xing4_1_flash"`, `Xing4_1FlashForCausalLM`) | in-tree `DeepseekV32ForCausalLM` (config normalized to `deepseek_v32`) | `xing4_1_flash`, `xing4_0` |
+| `xing4_1_preview` | `Xing4.1-Preview` (`model_type: "Xing4.1-Preview"`) | reuses vLLM's in-tree MLA + DSA model implementation | `xing4_1_preview`, `xing4_0` |
+| `xing4_1_flash` | Xing4.1-Flash (`model_type: "xing4_1_flash"`, `Xing4_1FlashForCausalLM`) | reuses vLLM's in-tree MLA + DSA model implementation (config normalized to the in-tree architecture, including shared-indexer support) | `xing4_1_flash`, `xing4_0` |
 
 All versions share the Xing-family reasoning parser (think-block extraction)
 and tool-call parser (JSON, name+JSON and tag-based calls) in
@@ -72,30 +74,40 @@ discovery because entry points come from installed package metadata.
 
 ## Usage
 
-Start the OpenAI-compatible server:
+Complete example (using Xing4.1-Flash; for Xing4_0 or Xing4.1-Preview, only
+change `MODEL_PATH` and `--served-model-name`):
 
 ```bash
-vllm serve /path/to/xing4_0-model \
-  --trust-remote-code
-```
+MODEL_PATH=/path/to/xing4.1-flash
 
-Reasoning extraction (think blocks):
-
-```bash
-vllm serve /path/to/xing4_0-model \
+vllm serve "${MODEL_PATH}" \
+  --served-model-name xing4_1_flash \
+  --tensor-parallel-size 8 \
+  --max-num-seqs 32 \
+  --max-model-len 262144 \
+  --gpu-memory-utilization 0.85 \
+  --dtype bfloat16 \
   --trust-remote-code \
-  --reasoning-parser xing4_0
-```
-
-Tool calling:
-
-```bash
-vllm serve /path/to/xing4_0-model \
-  --trust-remote-code \
+  --tokenizer-mode hf \
   --enable-auto-tool-choice \
+  --reasoning-parser xing4_0 \
   --tool-call-parser xing4_0 \
-  --chat-template /path/to/chat_template.jinja
+  --default-chat-template-kwargs '{"enable_thinking": true}' \
+  --host 0.0.0.0 \
+  --port 8000
 ```
+
+Notes:
+
+- `xing4_0` is the stable family parser name accepted by all three entry
+  points; `xing4_1_preview` / `xing4_1_flash` are also valid.
+- `--tokenizer-mode hf` uses the tokenizer and chat template shipped with the
+  checkpoint. Add `--chat-template /path/to/chat_template.jinja` to override it.
+- `--default-chat-template-kwargs '{"enable_thinking": true}'` is required for
+  Xing4_0; Xing4.1-Preview and Xing4.1-Flash enable thinking by default, so the
+  flag is optional there (keeping it is harmless).
+- Adjust `--tensor-parallel-size`, `--max-num-seqs`, `--max-model-len` and
+  `--gpu-memory-utilization` for your hardware.
 
 MTP speculative decoding (when the checkpoint ships MTP layers).
 `deepseek_mtp` is vLLM's internal method name for MTP-style draft models;
@@ -110,7 +122,7 @@ vllm serve /path/to/xing4_0-model \
 When the server starts, look for the plugin's registration log:
 
 ```
-vllm-xing4_0-plugin: registered Xing4_0ForCausalLM -> ...
+vllm-xing4-plugin[xing4_0]: registered Xing4_0ForCausalLM -> ...
 ```
 
 If vLLM already provides `Xing4_0ForCausalLM`, the plugin logs a stand-down
@@ -189,11 +201,11 @@ Compatibility patches are shared in `vllm_xing4_plugin.common.patches`:
 
 - `SpeculativeConfig.hf_config_override`: maps vendor MTP draft configs
   (`xing4_0`, `Xing4.1-Preview`) to vLLM's `deepseek_mtp` method path;
-- `ModelArchConfigConvertorBase.is_deepseek_mla`: reports `True` for Xing4
+- MLA detection in the model-arch convertor: reports `True` for Xing4
   configs carrying `kv_lora_rank`, enabling MLA attention and the derived
   `head_size` (`kv_lora_rank + qk_rope_head_dim`);
-- `DeepseekScalingRotaryEmbedding.forward_cuda`: supports query-only RoPE for
-  the DSA indexer path;
+- rotary embedding (`forward_cuda`): supports query-only RoPE for the DSA
+  indexer path;
 - default `enable_thinking` for Xing-family reasoning parsers.
 
 All wrappers delegate to the originals for every other model type.
